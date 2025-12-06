@@ -1,0 +1,243 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+    <title>Не пускаем на катамаран</title>
+    <style>
+        body, html {
+            margin: 0;
+            padding: 0;
+            width: 100%;
+            height: 100%;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            background-color: #000;
+            color: #fff;
+            font-family: Arial, sans-serif;
+        }
+        #game-container {
+            width: 100%;
+            max-width: 600px;
+            text-align: center;
+            background-color: #333;
+            border-radius: 10px;
+            overflow: hidden;
+            position: relative;
+        }
+        header {
+            display: flex;
+            justify-content: space-between;
+            padding: 10px;
+            box-sizing: border-box;
+        }
+        #game-canvas {
+            width: 100%;
+            display: block;
+        }
+        footer {
+            padding: 10px;
+            box-sizing: border-box;
+        }
+        button {
+            margin: 5px;
+            padding: 10px;
+            font-size: 16px;
+            border: none;
+            border-radius: 5px;
+            cursor: pointer;
+            background-color: #555;
+            color: #fff;
+        }
+    </style>
+</head>
+<body>
+    <div id="game-container">
+        <header>
+            <div>Не пускаем на катамаран</div>
+            <div id="score-display">Отказы: 0</div>
+            <div id="best-score">Рекорд: 0</div>
+        </header>
+        <canvas id="game-canvas"></canvas>
+        <footer>
+            <div id="message">Тапни, чтобы попробовать пройти</div>
+            <button id="retry-btn">Ещё попытка</button>
+            <button id="continue-btn">Продолжить за рекламу / Stars</button>
+        </footer>
+    </div>
+    <script>
+        // Configuration
+        var GRAVITY = 0.35;
+        var SPEED = 4.0;
+        var GAP_SIZE = 240;
+        var JUMP_FORCE = 7.5;
+
+        // Game state management
+        var GameState = { LOADING: 0, READY: 1, RUNNING: 2, GAME_OVER: 3 };
+        var state = GameState.LOADING;
+        var score = 0;
+        var bestScore = localStorage.getItem('membird_best_score') || 0;
+
+        // Bird properties
+        var bird = { x: 60, y: 0, vy: 0, radius: 12 };
+
+        // Pipes array
+        var pipes = [];
+
+        // Asset URLs
+        var ASSET_URLS = {
+            bg: "https://.../bg.png",
+            ground: "https://.../ground.png",
+            bird: "https://.../bird.png",
+            pipeTop: "https://.../pipe-top.png",
+            pipeBottom: "https://.../pipe-bottom.png",
+            logo: "https://.../logo.png"
+        };
+
+        // Canvas setup
+        var canvas = document.getElementById('game-canvas');
+        var ctx = canvas.getContext('2d');
+        var gameContainer = document.getElementById('game-container');
+        canvas.width = gameContainer.offsetWidth;
+        canvas.height = gameContainer.offsetHeight * 0.75;
+
+        // Load images
+        var images = {};
+        var imagesLoaded = 0;
+        var totalImages = Object.keys(ASSET_URLS).length;
+        for (var key in ASSET_URLS) {
+            images[key] = new Image();
+            images[key].src = ASSET_URLS[key];
+            images[key].onload = function() {
+                imagesLoaded++;
+                if (imagesLoaded >= totalImages) state = GameState.READY;
+            };
+        }
+
+        // Event listeners
+        canvas.addEventListener('pointerdown', function() {
+            if (state === GameState.READY) startGame();
+            if (state === GameState.RUNNING) bird.vy = -JUMP_FORCE;
+        });
+
+        document.getElementById('retry-btn').addEventListener('click', function() {
+            resetGame();
+        });
+
+        document.getElementById('continue-btn').addEventListener('click', function() {
+            alert('Здесь будет продолжение за рекламу / Stars');
+        });
+
+        // Main game loop
+        function gameLoop() {
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+            if (state === GameState.READY) {
+                drawScene();
+                drawBird();
+                drawMessage('Тапни, чтобы попробовать пройти');
+            } else if (state === GameState.RUNNING) {
+                updateBird();
+                updatePipes();
+                checkCollisions();
+                drawScene();
+                drawPipes();
+                drawBird();
+                updateScore();
+            } else if (state === GameState.GAME_OVER) {
+                drawScene();
+                drawBird();
+                drawMessage('Тебя снова не пустили!');
+            }
+            requestAnimationFrame(gameLoop);
+        }
+
+        function drawScene() {
+            ctx.drawImage(images.bg, 0, 0, canvas.width, canvas.height);
+            ctx.drawImage(images.ground, 0, canvas.height - 50, canvas.width, 50);
+        }
+
+        function drawBird() {
+            ctx.drawImage(images.bird, bird.x - bird.radius, bird.y - bird.radius, bird.radius * 2, bird.radius * 2);
+        }
+
+        function drawPipes() {
+            pipes.forEach(function(pipe) {
+                ctx.drawImage(images.pipeTop, pipe.x, 0, 52, pipe.top);
+                ctx.drawImage(images.pipeBottom, pipe.x, canvas.height - pipe.bottom, 52, pipe.bottom);
+            });
+        }
+
+        function drawMessage(text) {
+            ctx.fillStyle = '#fff';
+            ctx.fillText(text, canvas.width / 2, canvas.height / 2);
+        }
+
+        function updateBird() {
+            bird.vy += GRAVITY;
+            bird.y += bird.vy;
+        }
+
+        function updatePipes() {
+            if (pipes.length == 0 || pipes[pipes.length - 1].x < canvas.width - 200) {
+                var topHeight = Math.random() * (canvas.height - GAP_SIZE - 100) + 50;
+                var bottomHeight = canvas.height - topHeight - GAP_SIZE;
+                pipes.push({ x: canvas.width, top: topHeight, bottom: bottomHeight });
+            }
+            pipes.forEach(function(pipe) {
+                pipe.x -= SPEED;
+            });
+            pipes = pipes.filter(function(pipe) {
+                return pipe.x + 52 > 0;
+            });
+        }
+
+        function checkCollisions() {
+            if (bird.y + bird.radius > canvas.height - 50 || bird.y - bird.radius < 0) {
+                gameOver();
+            }
+            for (var i = 0; i < pipes.length; i++) {
+                var pipe = pipes[i];
+                if (bird.x + bird.radius > pipe.x && bird.x - bird.radius < pipe.x + 52 &&
+                    (bird.y - bird.radius < pipe.top || bird.y + bird.radius > canvas.height - pipe.bottom)) {
+                    gameOver();
+                } else if (!pipe.passed && bird.x > pipe.x + 52) {
+                    pipe.passed = true;
+                    score++;
+                    document.getElementById('score-display').textContent = 'Отказы: ' + score;
+                }
+            }
+        }
+
+        function updateScore() {
+            if (score > bestScore) {
+                bestScore = score;
+                localStorage.setItem('membird_best_score', bestScore);
+            }
+            document.getElementById('best-score').textContent = 'Рекорд: ' + bestScore;
+        }
+
+        function gameOver() {
+            state = GameState.GAME_OVER;
+        }
+
+        function resetGame() {
+            state = GameState.READY;
+            score = 0;
+            document.getElementById('score-display').textContent = 'Отказы: ' + score;
+            bird.y = canvas.height / 2;
+            bird.vy = 0;
+            pipes = [];
+        }
+
+        function startGame() {
+            state = GameState.RUNNING;
+            bird.y = canvas.height / 2;
+            bird.vy = 0;
+            pipes = [];
+        }
+
+        gameLoop();
+    </script>
+</body>
+</html>
